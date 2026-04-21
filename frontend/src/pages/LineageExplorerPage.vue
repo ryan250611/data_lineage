@@ -21,21 +21,18 @@
     </section>
 
     <section class="lineage-overview">
-      <div class="overview-pill">
-        <span class="overview-label">当前服务器</span>
-        <strong>{{ currentServer?.name ?? '未选择' }}</strong>
-      </div>
-      <div class="overview-pill">
-        <span class="overview-label">当前数据库</span>
-        <strong>{{ currentDatabase?.name ?? '未选择' }}</strong>
-      </div>
-      <div class="overview-pill">
-        <span class="overview-label">已选目标表</span>
-        <strong>{{ selectedTableIds.length }}</strong>
-      </div>
-      <div class="overview-pill">
-        <span class="overview-label">图谱节点</span>
-        <strong>{{ graphData.nodes.length }}</strong>
+      <div v-for="item in overviewCards" :key="item.label" class="overview-pill">
+        <div class="overview-pill-head">
+          <div>
+            <span class="overview-label">{{ item.label }}</span>
+            <strong>{{ item.value }}</strong>
+          </div>
+          <div :class="['overview-icon-badge', item.tone]">
+            <el-icon>
+              <component :is="item.icon" />
+            </el-icon>
+          </div>
+        </div>
       </div>
     </section>
 
@@ -56,17 +53,23 @@
           <el-select v-model="databaseId" placeholder="选择数据库" clearable @change="loadTables">
             <el-option v-for="database in databases" :key="database.id" :label="database.name" :value="database.id" />
           </el-select>
-          <el-input v-model="keyword" placeholder="搜索表名、展示名" clearable @input="loadTables" />
+          <el-input
+            v-model="keyword"
+            placeholder="搜索表名、展示名"
+            clearable
+            @clear="syncTableSelection"
+            @input="syncTableSelection"
+          />
         </div>
 
         <div class="table-list-header">
           <span>可选表列表</span>
-          <span>{{ tables.length }} 张</span>
+          <span>{{ filteredTables.length }} 张</span>
         </div>
 
         <el-table
           ref="tableRef"
-          :data="tables"
+          :data="filteredTables"
           class="lineage-table-list"
           row-key="id"
           height="620"
@@ -92,20 +95,45 @@
         </el-table>
       </aside>
 
-      <section class="graph-board shell-card">
+      <section ref="graphBoardRef" class="graph-board shell-card">
         <div class="board-toolbar">
           <div class="board-title-group">
             <div class="panel-title">血缘图谱画布</div>
             <div class="panel-caption">白板视图展示表/字段卡片、依赖方向和清洗链路。</div>
           </div>
-          <div class="board-legend">
-            <span><i class="legend-dot p1"></i>P1/P2 异常</span>
-            <span><i class="legend-dot normal"></i>正常对象</span>
-            <span><i class="legend-line"></i>依赖链路</span>
+          <div class="board-toolbar-right">
+            <div class="board-actions">
+              <el-tooltip content="放大">
+                <el-button circle @click="graphCanvasRef?.zoomIn()">+</el-button>
+              </el-tooltip>
+              <el-tooltip content="缩小">
+                <el-button circle @click="graphCanvasRef?.zoomOut()">-</el-button>
+              </el-tooltip>
+              <el-tooltip content="适配画布">
+                <el-button circle @click="graphCanvasRef?.fitView()">适</el-button>
+              </el-tooltip>
+              <el-tooltip content="重置缩放">
+                <el-button circle @click="graphCanvasRef?.resetZoom()">1:1</el-button>
+              </el-tooltip>
+              <el-tooltip content="全屏画布">
+                <el-button circle @click="toggleFullscreen">全</el-button>
+              </el-tooltip>
+              <el-tooltip content="导出 PNG 图片">
+                <el-button @click="graphCanvasRef?.exportPng('lineage-graph')">导出图片</el-button>
+              </el-tooltip>
+              <el-tooltip content="导出 PDF">
+                <el-button @click="graphCanvasRef?.exportPdf('lineage-graph')">导出 PDF</el-button>
+              </el-tooltip>
+            </div>
+            <div class="board-legend">
+              <span><i class="legend-dot p1"></i>P1/P2 异常</span>
+              <span><i class="legend-dot normal"></i>正常对象</span>
+              <span><i class="legend-line"></i>依赖链路</span>
+            </div>
           </div>
         </div>
         <div class="graph-stage">
-          <GraphCanvas :data="graphData" @node-click="onGraphNodeClick" />
+          <GraphCanvas ref="graphCanvasRef" :data="graphData" @node-click="onGraphNodeClick" />
         </div>
       </section>
 
@@ -249,8 +277,14 @@
 </template>
 
 <script setup lang="ts">
+import {
+  Collection,
+  Connection,
+  Cpu,
+  Monitor
+} from '@element-plus/icons-vue'
 import { ElMessage, type ElTable } from 'element-plus'
-import { computed, nextTick, onMounted, reactive, ref } from 'vue'
+import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import GraphCanvas from '../components/GraphCanvas.vue'
 import {
@@ -263,11 +297,23 @@ import {
   type TableMetadata
 } from '../services/api'
 
+type GraphCanvasExpose = {
+  zoomIn: () => void
+  zoomOut: () => void
+  fitView: () => void
+  resetZoom: () => void
+  exportPng: (fileName?: string) => void
+  exportPdf: (fileName?: string) => Promise<void>
+}
+
 const route = useRoute()
 const tableRef = ref<InstanceType<typeof ElTable>>()
+const graphCanvasRef = ref<GraphCanvasExpose>()
+const graphBoardRef = ref<HTMLElement | null>(null)
+
 const servers = ref<SourceServer[]>([])
 const databases = ref<SourceDatabase[]>([])
-const tables = ref<TableMetadata[]>([])
+const sourceTables = ref<TableMetadata[]>([])
 const selectedTableIds = ref<string[]>([])
 const graphData = ref<GraphResponse>({ nodes: [], edges: [] })
 const detail = ref<TableDetailResponse>({ table: {} as TableMetadata, columns: [], history: [] })
@@ -292,6 +338,19 @@ const metricForm = reactive({
 const currentServer = computed(() => servers.value.find((item) => item.id === serverId.value))
 const currentDatabase = computed(() => databases.value.find((item) => item.id === databaseId.value))
 const hasDetail = computed(() => Boolean(detail.value.table && detail.value.table.id))
+const overviewCards = computed(() => [
+  { label: '当前服务器', value: currentServer.value?.name ?? '未选择', icon: Monitor, tone: 'tone-blue' },
+  { label: '当前数据库', value: currentDatabase.value?.name ?? '未选择', icon: Collection, tone: 'tone-purple' },
+  { label: '已选目标表', value: selectedTableIds.value.length, icon: Connection, tone: 'tone-green' },
+  { label: '图谱节点', value: graphData.value.nodes.length, icon: Cpu, tone: 'tone-orange' }
+])
+const filteredTables = computed(() => {
+  const query = keyword.value.trim().toLowerCase()
+  if (!query) return sourceTables.value
+  return sourceTables.value.filter((item) =>
+    item.tableName.toLowerCase().includes(query) || item.displayName.toLowerCase().includes(query)
+  )
+})
 
 function tagType(severity: string) {
   if (severity === 'P1') return 'danger'
@@ -345,7 +404,7 @@ async function restoreFromRoute() {
   databaseId.value = targetTable.databaseId
   await loadTables()
 
-  const localTarget = tables.value.find((item) => item.id === targetTable.id)
+  const localTarget = sourceTables.value.find((item) => item.id === targetTable.id)
   if (localTarget) {
     toggleSelection([localTarget])
   } else {
@@ -362,22 +421,36 @@ async function onServerChange() {
 }
 
 async function loadTables() {
-  tables.value = await api.getTables(databaseId.value, keyword.value)
+  sourceTables.value = await api.getTables(databaseId.value, '')
   await nextTick()
-  if (tables.value.length > 0 && selectedTableIds.value.length === 0) {
-    toggleSelection([tables.value[0]])
+  syncTableSelection()
+  if (sourceTables.value.length > 0 && selectedTableIds.value.length === 0) {
+    toggleSelection([sourceTables.value[0]])
   }
 }
 
+function syncTableSelection() {
+  nextTick(() => {
+    tableRef.value?.clearSelection()
+    filteredTables.value.forEach((row) => {
+      if (selectedTableIds.value.includes(row.id)) {
+        tableRef.value?.toggleRowSelection(row, true)
+      }
+    })
+  })
+}
+
 function selectAllVisible() {
-  toggleSelection(tables.value)
+  toggleSelection(filteredTables.value)
 }
 
 function toggleSelection(rows: TableMetadata[]) {
   selectedTableIds.value = rows.map((item) => item.id)
   nextTick(() => {
     tableRef.value?.clearSelection()
-    rows.forEach((row) => tableRef.value?.toggleRowSelection(row, true))
+    filteredTables.value.forEach((row) => {
+      tableRef.value?.toggleRowSelection(row, selectedTableIds.value.includes(row.id))
+    })
   })
   refreshGraph()
   if (rows[0]) {
@@ -474,6 +547,22 @@ async function saveColumn(columnId: string) {
   }
 }
 
+async function toggleFullscreen() {
+  const host = graphBoardRef.value
+  if (!host) return
+  if (!document.fullscreenElement) {
+    await host.requestFullscreen?.()
+    graphCanvasRef.value?.fitView()
+    return
+  }
+  await document.exitFullscreen?.()
+  graphCanvasRef.value?.fitView()
+}
+
+watch(filteredTables, () => {
+  syncTableSelection()
+})
+
 onMounted(bootstrap)
 </script>
 
@@ -520,11 +609,52 @@ onMounted(bootstrap)
   box-shadow: 0 10px 24px rgba(15, 23, 42, 0.05);
 }
 
+.overview-pill-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
 .overview-label {
   display: block;
   color: #64748b;
   font-size: 12px;
   margin-bottom: 6px;
+}
+
+.overview-icon-badge {
+  width: 42px;
+  height: 42px;
+  display: grid;
+  place-items: center;
+  border-radius: 14px;
+  border: 1px solid transparent;
+  font-size: 18px;
+}
+
+.tone-green {
+  color: #65a30d;
+  background: linear-gradient(135deg, rgba(217, 249, 157, 0.45), rgba(255, 255, 255, 0.96));
+  border-color: rgba(163, 230, 53, 0.4);
+}
+
+.tone-blue {
+  color: #2563eb;
+  background: linear-gradient(135deg, rgba(191, 219, 254, 0.5), rgba(255, 255, 255, 0.96));
+  border-color: rgba(96, 165, 250, 0.38);
+}
+
+.tone-purple {
+  color: #7c3aed;
+  background: linear-gradient(135deg, rgba(221, 214, 254, 0.5), rgba(255, 255, 255, 0.96));
+  border-color: rgba(167, 139, 250, 0.38);
+}
+
+.tone-orange {
+  color: #ea580c;
+  background: linear-gradient(135deg, rgba(254, 215, 170, 0.52), rgba(255, 255, 255, 0.96));
+  border-color: rgba(251, 146, 60, 0.38);
 }
 
 .shell-card {
@@ -555,7 +685,6 @@ onMounted(bootstrap)
 }
 
 .panel-title-row,
-.board-toolbar,
 .detail-header {
   display: flex;
   justify-content: space-between;
@@ -633,6 +762,27 @@ onMounted(bootstrap)
 
 .severity-dot.is-normal {
   background: #22c55e;
+}
+
+.board-toolbar {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  align-items: flex-start;
+}
+
+.board-toolbar-right {
+  display: grid;
+  gap: 10px;
+  justify-items: end;
+}
+
+.board-actions {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: flex-end;
 }
 
 .graph-stage {

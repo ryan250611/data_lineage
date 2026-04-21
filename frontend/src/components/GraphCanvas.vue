@@ -230,6 +230,16 @@ function normalizeNode(node: GraphNode) {
   }
 }
 
+function getGraphCenter() {
+  const width = containerRef.value?.clientWidth || 900
+  const height = containerRef.value?.clientHeight || 680
+  return { x: width / 2, y: height / 2 }
+}
+
+function ensureGraph() {
+  return graph
+}
+
 function renderGraph() {
   if (!containerRef.value) return
   registerLineageCardNode()
@@ -305,6 +315,80 @@ function renderGraph() {
   graph.render()
   graph.fitView(20)
 }
+
+function zoomIn() {
+  const instance = ensureGraph()
+  if (!instance) return
+  const nextZoom = Math.min((instance.getZoom?.() || 1) * 1.2, 3)
+  instance.zoomTo?.(nextZoom, getGraphCenter())
+}
+
+function zoomOut() {
+  const instance = ensureGraph()
+  if (!instance) return
+  const nextZoom = Math.max((instance.getZoom?.() || 1) / 1.2, 0.25)
+  instance.zoomTo?.(nextZoom, getGraphCenter())
+}
+
+function fitView() {
+  const instance = ensureGraph()
+  instance?.fitView?.(20)
+}
+
+function resetZoom() {
+  const instance = ensureGraph()
+  if (!instance) return
+  instance.zoomTo?.(1, getGraphCenter())
+  instance.fitCenter?.()
+}
+
+function exportPng(fileName = 'lineage-graph') {
+  const instance = ensureGraph()
+  instance?.downloadFullImage?.(fileName, 'image/png', {
+    backgroundColor: '#ffffff',
+    padding: 40
+  })
+}
+
+async function exportPdf(fileName = 'lineage-graph') {
+  const instance = ensureGraph()
+  if (!instance) return
+  const { jsPDF } = await import('jspdf')
+  const dataUrl = await instance.toFullDataURL?.(() => {}, 'image/png', '#ffffff')
+  if (!dataUrl) return
+
+  const pdf = new jsPDF({
+    orientation: 'landscape',
+    unit: 'px',
+    format: 'a4'
+  })
+
+  const image = new Image()
+  image.src = dataUrl
+  await new Promise((resolve) => {
+    image.onload = resolve
+  })
+
+  const pageWidth = pdf.internal.pageSize.getWidth()
+  const pageHeight = pdf.internal.pageSize.getHeight()
+  const scale = Math.min(pageWidth / image.width, pageHeight / image.height)
+  const width = image.width * scale
+  const height = image.height * scale
+  const x = (pageWidth - width) / 2
+  const y = (pageHeight - height) / 2
+
+  pdf.addImage(dataUrl, 'PNG', x, y, width, height)
+  pdf.save(`${fileName}.pdf`)
+}
+
+defineExpose({
+  zoomIn,
+  zoomOut,
+  fitView,
+  resetZoom,
+  exportPng,
+  exportPdf
+})
 
 onMounted(() => {
   renderGraph()

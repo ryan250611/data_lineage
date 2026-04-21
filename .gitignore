@@ -3,3 +3,5 @@ frontend/dist/
 backend/target/
 .idea/
 .vscode/
+.playwright-cli/
+logs/*.log

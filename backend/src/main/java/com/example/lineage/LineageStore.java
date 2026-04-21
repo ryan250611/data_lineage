@@ -488,13 +488,18 @@ public class LineageStore {
         column("col-ods-order-amount", "tbl-ods-order", "amount", "decimal(18,2)", false, "订单金额", "NORMAL", false);
         column("col-dim-customer-id", "tbl-dim-customer", "customer_id", "varchar(64)", false, "客户主键", "NORMAL", false);
         column("col-dim-customer-level", "tbl-dim-customer", "customer_level", "varchar(32)", true, "客户等级", "NORMAL", false);
-        column("col-dwd-order-detail-order-id", "tbl-dwd-order-detail", "order_id", "varchar(64)", false, "订单唯一键", "NORMAL", false);
-        column("col-dwd-order-detail-customer-level", "tbl-dwd-order-detail", "customer_level", "varchar(32)", true, "客户等级", "NORMAL", false);
-        column("col-dwd-order-detail-amount", "tbl-dwd-order-detail", "amount", "decimal(20,4)", false, "清洗后的订单金额", "P2", true);
+        column("col-dwd-order-detail-order-id", "tbl-dwd-order-detail", "order_id", "varchar(64)", false, "订单唯一键，用于串联订单明细、支付流水与下游指标宽表。", "NORMAL", false);
+        column("col-dwd-order-detail-customer-level", "tbl-dwd-order-detail", "customer_level", "varchar(32)", true, "客户等级标签，来自客户维表，用于分层经营和客群分析。", "NORMAL", false);
+        column("col-dwd-order-detail-amount", "tbl-dwd-order-detail", "amount", "decimal(20,4)", false, "清洗后的订单金额，已统一币种、剔除脏数据并提升精度。", "P2", true);
+        column("col-dwd-order-detail-pay-status", "tbl-dwd-order-detail", "pay_status", "varchar(32)", false, "订单支付状态，区分待支付、支付成功、退款完成等关键业务阶段。", "NORMAL", false);
+        column("col-dwd-order-detail-channel-code", "tbl-dwd-order-detail", "channel_code", "varchar(32)", true, "订单来源渠道编码，用于渠道归因分析与投放效果复盘。", "NORMAL", false);
+        column("col-dwd-order-detail-paid-at", "tbl-dwd-order-detail", "paid_at", "datetime", true, "订单支付完成时间，用于计算支付转化时长和小时级成交波峰。", "NORMAL", false);
         column("col-dws-sales-metric-gmv", "tbl-dws-sales-metric", "gmv", "decimal(20,4)", false, "GMV 指标", "P2", true);
         column("col-dws-sales-metric-order-cnt", "tbl-dws-sales-metric", "order_cnt", "bigint", false, "订单数", "NORMAL", false);
         column("col-rpt-exec-dashboard-gmv", "tbl-rpt-exec-dashboard", "gmv", "decimal(20,4)", false, "展示 GMV", "NORMAL", false);
 
+        metric("tbl-dwd-order-detail", "支付成功订单金额", "基于支付成功且未关闭订单汇总的成交金额，作为 GMV 口径计算的明细基础。", "owner.order", LocalDateTime.now().minusDays(3), "用于支撑销售域小时级成交分析");
+        metric("tbl-dwd-order-detail", "支付成功订单数", "统计支付成功订单数，用于转化率、客单价和成交趋势的明细层核算。", "analyst.zhou", LocalDateTime.now().minusDays(2), "与 amount 字段共同支撑下游宽表指标");
         metric("tbl-dws-sales-metric", "销售 GMV", "按支付成功订单汇总金额，剔除退款。", "analyst.wang", LocalDateTime.now().minusDays(2), "经营分析核心指标");
         metric("tbl-rpt-exec-dashboard", "经营看板 GMV", "引用销售指标宽表 gmv 字段。", "analyst.li", LocalDateTime.now().minusDays(1), "展示用途");
 
@@ -534,8 +539,17 @@ public class LineageStore {
         changeEvents.put(event3.id, event3);
 
         pushAnnotation("TABLE", "tbl-dwd-order-detail", "DESCRIPTION", tables.get("tbl-dwd-order-detail").description, "system");
+        pushAnnotation("TABLE", "tbl-dwd-order-detail", "THEME", tables.get("tbl-dwd-order-detail").theme, "system");
+        pushAnnotation("TABLE", "tbl-dwd-order-detail", "BUSINESS_SYSTEM", tables.get("tbl-dwd-order-detail").businessSystem, "system");
+        pushAnnotation("TABLE", "tbl-dwd-order-detail", "METRIC", "支付成功订单金额｜基于支付成功且未关闭订单汇总的成交金额，作为 GMV 口径计算的明细基础。", "owner.order");
+        pushAnnotation("TABLE", "tbl-dwd-order-detail", "METRIC", "支付成功订单数｜统计支付成功订单数，用于转化率、客单价和成交趋势的明细层核算。", "analyst.zhou");
         pushAnnotation("TABLE", "tbl-dws-sales-metric", "DESCRIPTION", tables.get("tbl-dws-sales-metric").description, "system");
+        pushAnnotation("COLUMN", "col-dwd-order-detail-order-id", "DESCRIPTION", columns.get("col-dwd-order-detail-order-id").description, "system");
+        pushAnnotation("COLUMN", "col-dwd-order-detail-customer-level", "DESCRIPTION", columns.get("col-dwd-order-detail-customer-level").description, "system");
         pushAnnotation("COLUMN", "col-dwd-order-detail-amount", "DESCRIPTION", columns.get("col-dwd-order-detail-amount").description, "system");
+        pushAnnotation("COLUMN", "col-dwd-order-detail-pay-status", "DESCRIPTION", columns.get("col-dwd-order-detail-pay-status").description, "system");
+        pushAnnotation("COLUMN", "col-dwd-order-detail-channel-code", "DESCRIPTION", columns.get("col-dwd-order-detail-channel-code").description, "system");
+        pushAnnotation("COLUMN", "col-dwd-order-detail-paid-at", "DESCRIPTION", columns.get("col-dwd-order-detail-paid-at").description, "system");
         pushAnnotation("TABLE", "tbl-dws-sales-metric", "THEME", tables.get("tbl-dws-sales-metric").theme, "system");
         pushAnnotation("TABLE", "tbl-dws-sales-metric", "BUSINESS_SYSTEM", tables.get("tbl-dws-sales-metric").businessSystem, "system");
 

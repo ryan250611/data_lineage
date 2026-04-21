@@ -39,15 +39,33 @@
         <el-card class="section-card">
           <template #header>订阅管理</template>
           <el-form label-position="top">
-            <el-form-item label="范围类型">
+            <el-form-item label="订阅范围">
               <el-select v-model="subscriptionForm.scopeType">
-                <el-option label="表" value="TABLE" />
+                <el-option label="数据表" value="TABLE" />
                 <el-option label="数据库" value="DATABASE" />
                 <el-option label="主题" value="THEME" />
               </el-select>
             </el-form-item>
-            <el-form-item label="范围 ID">
-              <el-input v-model="subscriptionForm.scopeId" />
+            <el-form-item label="订阅对象">
+              <el-select
+                v-model="subscriptionForm.scopeId"
+                filterable
+                clearable
+                placeholder="请选择订阅对象"
+                :disabled="!scopeOptions.length"
+              >
+                <el-option
+                  v-for="option in scopeOptions"
+                  :key="option.value"
+                  :label="option.label"
+                  :value="option.value"
+                >
+                  <div class="scope-option">
+                    <span>{{ option.label }}</span>
+                    <small v-if="option.description">{{ option.description }}</small>
+                  </div>
+                </el-option>
+              </el-select>
             </el-form-item>
             <el-form-item label="邮箱">
               <el-input v-model="subscriptionForm.email" />
@@ -56,7 +74,14 @@
           </el-form>
           <el-table :data="subscriptions" style="margin-top: 16px" height="240">
             <el-table-column prop="scopeType" label="范围" width="100" />
-            <el-table-column prop="scopeId" label="对象" />
+            <el-table-column label="对象" min-width="200">
+              <template #default="{ row }">
+                <div class="scope-option">
+                  <span>{{ getScopeLabel(row) }}</span>
+                  <small>{{ row.scopeId }}</small>
+                </div>
+              </template>
+            </el-table-column>
             <el-table-column prop="email" label="邮箱" />
           </el-table>
         </el-card>
@@ -83,8 +108,20 @@
 
 <script setup lang="ts">
 import { ElMessage } from 'element-plus'
-import { onMounted, reactive, ref } from 'vue'
-import { api, type NotificationMessage, type NotificationRule, type NotificationSubscription } from '../services/api'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
+import {
+  api,
+  type NotificationMessage,
+  type NotificationRule,
+  type NotificationSubscription,
+  type SourceDatabase,
+  type TableMetadata
+} from '../services/api'
+import {
+  buildSubscriptionScopeOptions,
+  resolveSubscriptionScopeLabel,
+  type SubscriptionScopeType
+} from './notification-subscription-options'
 
 const rule = ref<NotificationRule>({
   id: '',
@@ -95,22 +132,32 @@ const rule = ref<NotificationRule>({
 })
 const subscriptions = ref<NotificationSubscription[]>([])
 const messages = ref<NotificationMessage[]>([])
+const tables = ref<TableMetadata[]>([])
+const databases = ref<SourceDatabase[]>([])
 const testEmail = ref('admin@datalineage.local')
 const subscriptionForm = reactive({
-  scopeType: 'TABLE',
+  scopeType: 'TABLE' as SubscriptionScopeType,
   scopeId: '',
   email: ''
 })
 
+const scopeOptions = computed(() =>
+  buildSubscriptionScopeOptions(subscriptionForm.scopeType, tables.value, databases.value)
+)
+
 async function loadAll() {
-  const [ruleData, subscriptionData, messageData] = await Promise.all([
+  const [ruleData, subscriptionData, messageData, tableData, databaseData] = await Promise.all([
     api.getNotificationRule(),
     api.getSubscriptions(),
-    api.getMessages()
+    api.getMessages(),
+    api.getTables(undefined, ''),
+    api.getDatabases(undefined)
   ])
   rule.value = ruleData
   subscriptions.value = subscriptionData
   messages.value = messageData
+  tables.value = tableData
+  databases.value = databaseData
 }
 
 async function saveRule() {
@@ -133,5 +180,37 @@ async function sendTestEmail() {
   await loadAll()
 }
 
+function getScopeLabel(subscription: NotificationSubscription) {
+  return resolveSubscriptionScopeLabel(
+    subscription.scopeType as SubscriptionScopeType,
+    subscription.scopeId,
+    tables.value,
+    databases.value
+  )
+}
+
+watch(
+  () => subscriptionForm.scopeType,
+  () => {
+    subscriptionForm.scopeId = ''
+  }
+)
+
 onMounted(loadAll)
 </script>
+
+<style scoped>
+.scope-option {
+  display: grid;
+  gap: 2px;
+}
+
+.scope-option span {
+  color: #0f172a;
+}
+
+.scope-option small {
+  color: #64748b;
+  font-size: 12px;
+}
+</style>

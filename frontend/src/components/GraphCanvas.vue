@@ -43,8 +43,9 @@ function registerLineageCardNode() {
       draw(cfg: any, group: any) {
         const width = 248
         const headerHeight = 34
-        const detailLines = ((cfg.details || []) as string[]).slice(0, 4)
-        const bodyHeight = 68 + detailLines.length * 16
+        const showDetails = cfg.kind === 'COLUMN'
+        const detailLines = showDetails ? ((cfg.details || []) as string[]).slice(0, 4) : []
+        const bodyHeight = showDetails ? 68 + detailLines.length * 16 : 86
         const height = headerHeight + bodyHeight
         const accent = severityColorMap[cfg.severity] || '#64748b'
         const cardFill = cfg.selected ? '#f8fbff' : '#ffffff'
@@ -155,31 +156,33 @@ function registerLineageCardNode() {
           })
         }
 
-        group.addShape('line', {
-          attrs: {
-            x1: -width / 2,
-            y1: -height / 2 + 118,
-            x2: width / 2,
-            y2: -height / 2 + 118,
-            stroke: '#eef2f7'
-          },
-          name: 'divider'
-        })
-
-        detailLines.forEach((line, index) => {
-          group.addShape('text', {
+        if (showDetails) {
+          group.addShape('line', {
             attrs: {
-              x: -width / 2 + 16,
-              y: -height / 2 + 136 + index * 16,
-              text: line,
-              fontSize: 11,
-              fill: index === 0 ? '#2563eb' : '#334155',
-              fontWeight: index === 0 ? 600 : 400,
-              textBaseline: 'middle'
+              x1: -width / 2,
+              y1: -height / 2 + 118,
+              x2: width / 2,
+              y2: -height / 2 + 118,
+              stroke: '#eef2f7'
             },
-            name: `detail-${index}`
+            name: 'divider'
           })
-        })
+
+          detailLines.forEach((line, index) => {
+            group.addShape('text', {
+              attrs: {
+                x: -width / 2 + 16,
+                y: -height / 2 + 136 + index * 16,
+                text: line,
+                fontSize: 11,
+                fill: index === 0 ? '#2563eb' : '#334155',
+                fontWeight: index === 0 ? 600 : 400,
+                textBaseline: 'middle'
+              },
+              name: `detail-${index}`
+            })
+          })
+        }
 
         if (cfg.selected) {
           group.addShape('rect', {
@@ -223,10 +226,11 @@ function formatStamp(value: string) {
 }
 
 function normalizeNode(node: GraphNode) {
+  const hasDetails = node.kind === 'COLUMN' && (node.details?.length || 0) > 0
   return {
     ...node,
     type: 'lineage-card',
-    size: [248, 190]
+    size: [248, hasDetails ? 190 : 120]
   }
 }
 

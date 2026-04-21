@@ -36,4 +36,17 @@ class LineageControllerTest {
             .andExpect(jsonPath("$.nodes.length()").value(5))
             .andExpect(jsonPath("$.edges.length()").value(4));
     }
+
+    @Test
+    void shouldReturnRichDemoDetailForDwdOrderDetail() throws Exception {
+        mockMvc.perform(get("/api/catalog/tables/tbl-dwd-order-detail"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.columns.length()").value(6))
+            .andExpect(jsonPath("$.columns[?(@.columnName=='pay_status')]").isNotEmpty())
+            .andExpect(jsonPath("$.columns[?(@.columnName=='channel_code' && @.description=='订单来源渠道编码，用于渠道归因分析与投放效果复盘。')]").isNotEmpty())
+            .andExpect(jsonPath("$.table.metrics.length()").value(2))
+            .andExpect(jsonPath("$.table.metrics[?(@.name=='支付成功订单金额')]").isNotEmpty())
+            .andExpect(jsonPath("$.history.length()").value(5))
+            .andExpect(jsonPath("$.history[?(@.category=='METRIC')]").isNotEmpty());
+    }
 }
